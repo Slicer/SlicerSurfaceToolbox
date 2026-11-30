@@ -2,6 +2,7 @@ set(KIT qSlicer${MODULE_NAME}Module)
 
 #-----------------------------------------------------------------------------
 set(KIT_TEST_SRCS
+  vtkSlicerDynamicModelerPlaneCutToolDuplicatePointsTest.cxx
   vtkSlicerDynamicModelerPlaneCutToolRegressionTest.cxx
   vtkSlicerDynamicModelerPlaneCutToolTest.cxx
   )
@@ -16,4 +17,5 @@ slicerMacroConfigureModuleCxxTestDriver(
 
 #-----------------------------------------------------------------------------
 simple_test(vtkSlicerDynamicModelerPlaneCutToolTest)
+simple_test(vtkSlicerDynamicModelerPlaneCutToolDuplicatePointsTest)
 simple_test(vtkSlicerDynamicModelerPlaneCutToolRegressionTest)
