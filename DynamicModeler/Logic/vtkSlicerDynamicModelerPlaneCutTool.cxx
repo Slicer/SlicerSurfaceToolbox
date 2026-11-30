@@ -80,19 +80,36 @@ void CreateClipClosedSurfaceInput(vtkPolyData* inputPolyData, vtkPolyData* clipI
 {
   // vtkClipClosedSurface does not output vertices and uses lines only as outlines,
   // so only the surface is clipped by it. Vertices and lines are clipped separately.
-  clipInputPolyData->SetPoints(inputPolyData->GetPoints());
-  clipInputPolyData->SetPolys(inputPolyData->GetPolys());
-  clipInputPolyData->SetStrips(inputPolyData->GetStrips());
+  vtkNew<vtkPolyData> surfacePolyData;
+  surfacePolyData->SetPoints(inputPolyData->GetPoints());
+  surfacePolyData->SetPolys(inputPolyData->GetPolys());
+  surfacePolyData->SetStrips(inputPolyData->GetStrips());
 
   // The cap shares its points with the clipped surface, so a single normal per point cannot represent both:
   // the normals of the surface would shade the cap as if it was facing the same way. Point normals are therefore
   // not passed to the capped outputs, the other point data is interpolated.
-  vtkPointData* clipInputPointData = clipInputPolyData->GetPointData();
-  clipInputPointData->CopyNormalsOff();
-  clipInputPointData->PassData(inputPolyData->GetPointData());
+  vtkPointData* surfacePointData = surfacePolyData->GetPointData();
+  surfacePointData->CopyNormalsOff();
+  surfacePointData->PassData(inputPolyData->GetPointData());
 
-  vtkCellArray* inputPolys = inputPolyData->GetPolys();
-  if (!inputPolys || !inputPolys->IsStorageFixedSize())
+  // vtkClipClosedSurface connects the cut points through the point ids of the cut edges. Closed surfaces often
+  // have coincident duplicate points (e.g. at sharp edges split by vtkPolyDataNormals, or where the texture
+  // coordinates of an OBJ file are discontinuous). The cut contours are open where they cross such seams, and
+  // the caps cannot be triangulated where the contour is not convex. Merge exactly coincident points, so that
+  // the geometry is not changed. The capped outputs are closed surfaces, so they cannot keep the seams anyway.
+  vtkNew<vtkCleanPolyData> mergeFilter;
+  mergeFilter->SetInputData(surfacePolyData);
+  mergeFilter->PointMergingOn();
+  mergeFilter->ToleranceIsAbsoluteOn();
+  mergeFilter->SetAbsoluteTolerance(0.0);
+  mergeFilter->ConvertLinesToPointsOff();
+  mergeFilter->ConvertPolysToLinesOff();
+  mergeFilter->ConvertStripsToPolysOff();
+  mergeFilter->Update();
+  clipInputPolyData->ShallowCopy(mergeFilter->GetOutput());
+
+  vtkCellArray* clipInputPolys = clipInputPolyData->GetPolys();
+  if (!clipInputPolys || !clipInputPolys->IsStorageFixedSize())
     {
     return;
     }
@@ -101,7 +118,7 @@ void CreateClipClosedSurfaceInput(vtkPolyData* inputPolyData, vtkPolyData* clipI
   // (e.g. segmentation closed surfaces), see https://gitlab.kitware.com/vtk/vtk/-/issues/20127.
   // Convert a copy of the polygons to explicit storage, so that the input mesh is not modified.
   vtkNew<vtkCellArray> polys;
-  polys->DeepCopy(inputPolys);
+  polys->DeepCopy(clipInputPolys);
   polys->ConvertToDefaultStorage();
   clipInputPolyData->SetPolys(polys);
 }
