@@ -518,9 +518,26 @@ void qSlicerDynamicModelerModuleWidget::rebuildOutputWidgets()
 
     outputNodesLayout->addRow(nodeLabel, nodeSelector);
 
+    connect(nodeSelector, SIGNAL(nodeAboutToBeRemoved(vtkMRMLNode*)),
+      this, SLOT(onOutputNodeAboutToBeRemoved(vtkMRMLNode*)));
     connect(nodeSelector, SIGNAL(currentNodeChanged(vtkMRMLNode*)),
       this, SLOT(updateMRMLFromWidget()));
     }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerDynamicModelerModuleWidget::onOutputNodeAboutToBeRemoved(vtkMRMLNode* node)
+{
+  qMRMLNodeComboBox* outputNodeSelector = qobject_cast<qMRMLNodeComboBox*>(this->sender());
+  if (!outputNodeSelector || !node || outputNodeSelector->currentNode() != node)
+    {
+    return;
+    }
+
+  // When the current item is removed, the combobox selects another item, which can be an existing node.
+  // An output node must only be selected by the user, as its content is replaced when the tool runs,
+  // so select "None" before the node is removed.
+  outputNodeSelector->setCurrentNode(nullptr);
 }
 
 //-----------------------------------------------------------------------------

@@ -69,6 +69,10 @@ protected slots:
   void updateMRMLFromWidget();
   void onApplyButtonClicked();
 
+  /// Clear the output node selection if the selected output node is about to be removed from the scene.
+  /// Otherwise the selector would select another existing node, which would be overwritten by the next update.
+  void onOutputNodeAboutToBeRemoved(vtkMRMLNode* node);
+
 private:
   Q_DECLARE_PRIVATE(qSlicerDynamicModelerModuleWidget);
   Q_DISABLE_COPY(qSlicerDynamicModelerModuleWidget);
