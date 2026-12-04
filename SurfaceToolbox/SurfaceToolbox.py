@@ -131,6 +131,9 @@ class SurfaceToolboxWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
 
     slicer.util.addParameterEditWidgetConnections(self.parameterEditWidgets, self.updateParameterNodeFromGUI)
 
+    # Make sure that removing the output model does not select another existing model as output
+    self.ui.outputModelSelector.connect("nodeAboutToBeRemoved(vtkMRMLNode*)", self.onOutputModelAboutToBeRemoved)
+
     # Buttons
     self.ui.applyButton.connect('clicked(bool)', self.onApplyButton)
     self.ui.toggleModelsButton.connect('clicked()', self.onToggleModels)
@@ -260,6 +263,15 @@ class SurfaceToolboxWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
     wasModified = self._parameterNode.StartModify()  # Modify all properties in a single batch
     slicer.util.updateNodeFromParameterEditWidgets(self.parameterEditWidgets, self._parameterNode)
     self._parameterNode.EndModify(wasModified)
+
+  def onOutputModelAboutToBeRemoved(self, node):
+    """
+    Called when a model node is about to be removed from the scene.
+    When the current item is removed, the selector selects another item, which can be an existing model.
+    The output model is overwritten by Apply, so it must only be selected by the user: select "None" instead.
+    """
+    if node is not None and node == self.ui.outputModelSelector.currentNode():
+      self.ui.outputModelSelector.setCurrentNode(None)
 
   def updateProcess(self, value):
     """Display changing process value"""
@@ -675,6 +687,8 @@ class SurfaceToolboxTest(ScriptedLoadableModuleTest):
     """
     self.setUp()
     self.test_AllProcessing()
+    self.setUp()
+    self.test_OutputModelSelectionAfterOutputRemoval()
 
   def test_AllProcessing(self):
     """ Ideally you should have several levels of tests.  At the lowest level
@@ -731,5 +745,76 @@ class SurfaceToolboxTest(ScriptedLoadableModuleTest):
     self.delayDisplay('Module selected, input and output configured')
 
     logic.applyFilters(parameterNode)
+
+    self.delayDisplay('Test passed!')
+
+  def test_OutputModelSelectionAfterOutputRemoval(self):
+    """ Removing the selected output model must not select another existing model as output,
+    because Apply would overwrite that model (https://github.com/Slicer/SlicerSurfaceToolbox/issues/90).
+    """
+
+    self.delayDisplay("Starting the test")
+
+    def addSphereModelNode(name):
+      sphereSource = vtk.vtkSphereSource()
+      sphereSource.Update()
+      modelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", name)
+      modelNode.SetAndObservePolyData(sphereSource.GetOutput())
+      modelNode.CreateDefaultDisplayNodes()
+      return modelNode
+
+    def getNodeID(node):
+      return node.GetID() if node else None
+
+    inputModelNode = addSphereModelNode("Model_1")
+    addSphereModelNode("Model_2")
+
+    slicer.util.selectModule("SurfaceToolbox")
+    moduleWidget = slicer.modules.surfacetoolbox.widgetRepresentation().self()
+    parameterNode = moduleWidget._parameterNode
+    outputModelSelector = moduleWidget.ui.outputModelSelector
+    moduleWidget.ui.inputModelSelector.setCurrentNode(inputModelNode)
+
+    def checkOutputModel(expectedOutputModelNode, description):
+      self.assertEqual(getNodeID(outputModelSelector.currentNode()), getNodeID(expectedOutputModelNode),
+        description + ": unexpected output model in the selector")
+      self.assertEqual(getNodeID(parameterNode.GetNodeReference("outputModel")), getNodeID(expectedOutputModelNode),
+        description + ": unexpected output model in the parameter node")
+      self.assertEqual(moduleWidget.ui.applyButton.enabled, expectedOutputModelNode is not None,
+        description + ": unexpected Apply button state")
+
+    # Remove the output model when other models come after it in the selector
+    # (the selector would select the next model)
+    outputModelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", "Output")
+    modelNodeAfterOutput = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", "Model_3")
+    outputModelSelector.setCurrentNode(outputModelNode)
+    checkOutputModel(outputModelNode, "Output model selected")
+    slicer.mrmlScene.RemoveNode(outputModelNode)
+    checkOutputModel(None, "Output model removed")
+
+    # Remove the output model when it is the last model in the selector
+    # (the selector would select the previous model)
+    outputModelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", "Output")
+    outputModelSelector.setCurrentNode(outputModelNode)
+    slicer.mrmlScene.RemoveNode(outputModelNode)
+    checkOutputModel(None, "Last output model removed")
+
+    # Removing another model must keep the output model
+    outputModelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", "Output")
+    outputModelSelector.setCurrentNode(outputModelNode)
+    slicer.mrmlScene.RemoveNode(modelNodeAfterOutput)
+    checkOutputModel(outputModelNode, "Other model removed")
+
+    # Remove the output model with the "Delete current node" action of the selector
+    outputModelSelector.removeCurrentNode()
+    checkOutputModel(None, "Output model deleted from the selector")
+
+    # Remove the output model during batch processing
+    outputModelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", "Output")
+    outputModelSelector.setCurrentNode(outputModelNode)
+    slicer.mrmlScene.StartState(slicer.mrmlScene.BatchProcessState)
+    slicer.mrmlScene.RemoveNode(outputModelNode)
+    slicer.mrmlScene.EndState(slicer.mrmlScene.BatchProcessState)
+    checkOutputModel(None, "Output model removed during batch processing")
 
     self.delayDisplay('Test passed!')
